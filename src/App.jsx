@@ -157,35 +157,12 @@ export default function App() {
     } else {
       document.documentElement.classList.remove('dark');
     }
-    if (settings) {
+    if (settings && isAuthenticated) {
       const updatedSettings = { ...settings, darkMode };
       setSettings(updatedSettings);
       StorageService.saveSettings(updatedSettings);
     }
-  }, [darkMode]);
-
-  // Save applications to storage
-  useEffect(() => {
-    if (isAuthenticated && campusApplications.length > 0) {
-      campusApplications.forEach(app => {
-        StorageService.saveCampusApplication(app);
-      });
-    }
-  }, [campusApplications, isAuthenticated]);
-
-  useEffect(() => {
-    if (isAuthenticated && offCampusApplications.length > 0) {
-      offCampusApplications.forEach(app => {
-        StorageService.saveOffCampusApplication(app);
-      });
-    }
-  }, [offCampusApplications, isAuthenticated]);
-
-  useEffect(() => {
-    if (isAuthenticated && resources) {
-      StorageService.saveResources(resources);
-    }
-  }, [resources, isAuthenticated]);
+  }, [darkMode, isAuthenticated]);
 
   // Check deadlines periodically
   useEffect(() => {

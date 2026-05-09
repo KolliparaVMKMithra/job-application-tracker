@@ -3,6 +3,7 @@ import { Plus, Search, Layout, LayoutGrid } from 'lucide-react';
 import CampusTableView from '../campus/CampusTableView';
 import CampusKanbanView from '../campus/CampusKanbanView';
 import CampusApplicationModal from '../campus/CampusApplicationModal';
+import { StorageService } from '../../utils/firebase';
 
 export default function CampusTab({ applications, setApplications }) {
   const [viewMode, setViewMode] = useState('table');
@@ -19,6 +20,54 @@ export default function CampusTab({ applications, setApplications }) {
   });
 
   const statuses = ['Applied', 'Shortlisted', 'OA', 'Interview', 'Offer', 'Rejected'];
+
+  const handleSaveApplication = async (application) => {
+    try {
+      if (editingApplication) {
+        // Update existing
+        const updatedApp = { ...application, id: editingApplication.id };
+        await StorageService.saveCampusApplication(updatedApp);
+        setApplications(applications.map(a =>
+          a.id === updatedApp.id ? updatedApp : a
+        ));
+      } else {
+        // Add new
+        const newApp = { ...application, createdAt: new Date().toISOString() };
+        const docId = await StorageService.saveCampusApplication(newApp);
+        setApplications([...applications, { ...newApp, id: docId }]);
+      }
+      setShowAddModal(false);
+      setEditingApplication(null);
+    } catch (error) {
+      console.error('Error saving application:', error);
+      alert('Error saving application');
+    }
+  };
+
+  const handleDeleteApplication = async (id) => {
+    try {
+      await StorageService.deleteCampusApplication(id);
+      setApplications(applications.filter(a => a.id !== id));
+    } catch (error) {
+      console.error('Error deleting application:', error);
+      alert('Error deleting application');
+    }
+  };
+
+  const handleStatusChange = async (id, status) => {
+    try {
+      const updatedApp = applications.find(a => a.id === id);
+      if (updatedApp) {
+        const updatedData = { ...updatedApp, status };
+        await StorageService.saveCampusApplication(updatedData);
+        setApplications(applications.map(a =>
+          a.id === id ? updatedData : a
+        ));
+      }
+    } catch (error) {
+      console.error('Error updating status:', error);
+    }
+  };
 
   return (
     <div>
@@ -87,9 +136,7 @@ export default function CampusTab({ applications, setApplications }) {
             setEditingApplication(app);
             setShowAddModal(true);
           }}
-          onDelete={(id) => {
-            setApplications(applications.filter(a => a.id !== id));
-          }}
+          onDelete={handleDeleteApplication}
         />
       ) : (
         <CampusKanbanView
@@ -99,14 +146,8 @@ export default function CampusTab({ applications, setApplications }) {
             setEditingApplication(app);
             setShowAddModal(true);
           }}
-          onDelete={(id) => {
-            setApplications(applications.filter(a => a.id !== id));
-          }}
-          onStatusChange={(id, status) => {
-            setApplications(applications.map(a =>
-              a.id === id ? { ...a, status } : a
-            ));
-          }}
+          onDelete={handleDeleteApplication}
+          onStatusChange={handleStatusChange}
         />
       )}
 
@@ -118,17 +159,7 @@ export default function CampusTab({ applications, setApplications }) {
             setShowAddModal(false);
             setEditingApplication(null);
           }}
-          onSave={(application) => {
-            if (editingApplication) {
-              setApplications(applications.map(a =>
-                a.id === application.id ? application : a
-              ));
-            } else {
-              setApplications([...applications, { ...application, id: Date.now().toString() }]);
-            }
-            setShowAddModal(false);
-            setEditingApplication(null);
-          }}
+          onSave={handleSaveApplication}
         />
       )}
     </div>
