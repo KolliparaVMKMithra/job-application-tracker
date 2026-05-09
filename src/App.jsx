@@ -37,37 +37,88 @@ export default function App() {
 
   // Handle auth state changes
   useEffect(() => {
-    const unsubscribe = AuthUtils.onAuthStateChange(async (firebaseUser) => {
-      if (firebaseUser) {
-        // User is logged in
+    let isMounted = true;
+    let timeoutId;
+
+    const loadUserData = async (firebaseUser) => {
+      try {
+        // Set a timeout to prevent hanging
+        timeoutId = setTimeout(() => {
+          if (isMounted) {
+            setLoading(false);
+            setIsAuthenticated(false);
+          }
+        }, 10000); // 10 second timeout
+
         const user = await AuthUtils.getCurrentUser();
-        setCurrentUser(user);
-        setIsAuthenticated(true);
+        if (!isMounted) return;
         
-        // Load user data from Firestore
-        const userSettings = await StorageService.getSettings();
-        const userResources = await StorageService.getResources();
-        const userCampusApps = await StorageService.getCampusApplications();
-        const userOffCampusApps = await StorageService.getOffCampusApplications();
-        
-        setSettings(userSettings || { darkMode: false, notificationsEnabled: true, pushNotificationsEnabled: false });
-        setResources(userResources || {});
-        setCampusApplications(userCampusApps || []);
-        setOffCampusApplications(userOffCampusApps || []);
-        setDarkMode(userSettings?.darkMode || false);
-      } else {
-        // User is logged out
-        setCurrentUser(null);
-        setIsAuthenticated(false);
-        setCampusApplications([]);
-        setOffCampusApplications([]);
-        setResources(null);
-        setSettings(null);
+        if (user) {
+          setCurrentUser(user);
+          setIsAuthenticated(true);
+          
+          // Load user data from Firestore with fallbacks
+          try {
+            const userSettings = await StorageService.getSettings();
+            if (isMounted) setSettings(userSettings || { darkMode: false, notificationsEnabled: true, pushNotificationsEnabled: false });
+          } catch (e) {
+            console.warn('Settings load failed:', e);
+            if (isMounted) setSettings({ darkMode: false, notificationsEnabled: true, pushNotificationsEnabled: false });
+          }
+
+          try {
+            const userResources = await StorageService.getResources();
+            if (isMounted) setResources(userResources || {});
+          } catch (e) {
+            console.warn('Resources load failed:', e);
+            if (isMounted) setResources({});
+          }
+
+          try {
+            const userCampusApps = await StorageService.getCampusApplications();
+            if (isMounted) setCampusApplications(userCampusApps || []);
+          } catch (e) {
+            console.warn('Campus apps load failed:', e);
+            if (isMounted) setCampusApplications([]);
+          }
+
+          try {
+            const userOffCampusApps = await StorageService.getOffCampusApplications();
+            if (isMounted) setOffCampusApplications(userOffCampusApps || []);
+          } catch (e) {
+            console.warn('Off-campus apps load failed:', e);
+            if (isMounted) setOffCampusApplications([]);
+          }
+        }
+      } catch (error) {
+        console.error('Auth error:', error);
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (isMounted) setLoading(false);
       }
-      setLoading(false);
+    };
+
+    const unsubscribe = AuthUtils.onAuthStateChange((firebaseUser) => {
+      if (firebaseUser) {
+        loadUserData(firebaseUser);
+      } else {
+        if (isMounted) {
+          setCurrentUser(null);
+          setIsAuthenticated(false);
+          setCampusApplications([]);
+          setOffCampusApplications([]);
+          setResources(null);
+          setSettings(null);
+          setLoading(false);
+        }
+      }
     });
 
-    return unsubscribe;
+    return () => {
+      isMounted = false;
+      if (timeoutId) clearTimeout(timeoutId);
+      unsubscribe();
+    };
   }, []);
 
   // Handle signup success

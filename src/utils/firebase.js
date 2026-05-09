@@ -80,19 +80,18 @@ export const AuthUtils = {
     }
   },
 
-  getCurrentUser: () => {
-    return new Promise((resolve) => {
-      const unsubscribe = onAuthStateChanged(auth, async (user) => {
-        if (user) {
-          const userDoc = await getDoc(doc(db, 'users', user.uid));
-          const userData = userDoc.data();
-          resolve({ uid: user.uid, email: userData.email, name: userData.name });
-        } else {
-          resolve(null);
-        }
-        unsubscribe();
-      });
-    });
+  getCurrentUser: async () => {
+    const user = auth.currentUser;
+    if (!user) return null;
+    
+    try {
+      const userDoc = await getDoc(doc(db, 'users', user.uid));
+      const userData = userDoc.data();
+      return { uid: user.uid, email: userData?.email, name: userData?.name };
+    } catch (error) {
+      console.error('Error getting user:', error);
+      return { uid: user.uid, email: user.email, name: '' };
+    }
   },
 
   isLoggedIn: () => {
