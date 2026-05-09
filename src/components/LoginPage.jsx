@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
-import { AuthUtils } from '../utils/auth';
+import { AuthUtils } from '../utils/firebase';
 
 export default function LoginPage({ onLoginSuccess, onSignupClick }) {
   const [formData, setFormData] = useState({
@@ -18,7 +18,7 @@ export default function LoginPage({ onLoginSuccess, onSignupClick }) {
     setError('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
@@ -38,7 +38,7 @@ export default function LoginPage({ onLoginSuccess, onSignupClick }) {
     }
 
     // Login
-    const result = AuthUtils.login(formData.email, formData.password);
+    const result = await AuthUtils.login(formData.email, formData.password);
 
     if (result.success) {
       setSuccess('Login successful! Welcome back! 🎉');

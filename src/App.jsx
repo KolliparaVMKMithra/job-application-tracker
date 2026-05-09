@@ -16,28 +16,59 @@ import ResourcesTab from './components/tabs/ResourcesTab';
 import NotificationCenter from './components/NotificationCenter';
 import SignupPage from './components/SignupPage';
 import LoginPage from './components/LoginPage';
-import { StorageService } from './utils/storage';
+import { StorageService, AuthUtils } from './utils/firebase';
 import { NotificationService, checkDeadlines } from './utils/notifications';
 import { ExportService } from './utils/analytics';
-import { AuthUtils } from './utils/auth';
 
 export default function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(() => AuthUtils.isLoggedIn());
-  const [currentUser, setCurrentUser] = useState(() => AuthUtils.getCurrentUser());
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
   const [showLoginPage, setShowLoginPage] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [darkMode, setDarkMode] = useState(() => StorageService.getSettings().darkMode);
+  const [darkMode, setDarkMode] = useState(false);
   const [showNotificationCenter, setShowNotificationCenter] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [campusApplications, setCampusApplications] = useState(() =>
-    StorageService.getCampusApplications()
-  );
-  const [offCampusApplications, setOffCampusApplications] = useState(() =>
-    StorageService.getOffCampusApplications()
-  );
-  const [resources, setResources] = useState(() => StorageService.getResources());
-  const [settings, setSettings] = useState(() => StorageService.getSettings());
+  const [campusApplications, setCampusApplications] = useState([]);
+  const [offCampusApplications, setOffCampusApplications] = useState([]);
+  const [resources, setResources] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  // Handle auth state changes
+  useEffect(() => {
+    const unsubscribe = AuthUtils.onAuthStateChange(async (firebaseUser) => {
+      if (firebaseUser) {
+        // User is logged in
+        const user = await AuthUtils.getCurrentUser();
+        setCurrentUser(user);
+        setIsAuthenticated(true);
+        
+        // Load user data from Firestore
+        const userSettings = await StorageService.getSettings();
+        const userResources = await StorageService.getResources();
+        const userCampusApps = await StorageService.getCampusApplications();
+        const userOffCampusApps = await StorageService.getOffCampusApplications();
+        
+        setSettings(userSettings || { darkMode: false, notificationsEnabled: true, pushNotificationsEnabled: false });
+        setResources(userResources || {});
+        setCampusApplications(userCampusApps || []);
+        setOffCampusApplications(userOffCampusApps || []);
+        setDarkMode(userSettings?.darkMode || false);
+      } else {
+        // User is logged out
+        setCurrentUser(null);
+        setIsAuthenticated(false);
+        setCampusApplications([]);
+        setOffCampusApplications([]);
+        setResources(null);
+        setSettings(null);
+      }
+      setLoading(false);
+    });
+
+    return unsubscribe;
+  }, []);
 
   // Handle signup success
   const handleSignupSuccess = (user) => {
@@ -53,9 +84,9 @@ export default function App() {
   };
 
   // Handle logout
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (window.confirm('Are you sure you want to logout?')) {
-      AuthUtils.logout();
+      await AuthUtils.logout();
       setIsAuthenticated(false);
       setCurrentUser(null);
       setShowLoginPage(false);
@@ -70,28 +101,40 @@ export default function App() {
 
   // Apply dark mode
   useEffect(() => {
-    if (darkMode) {
+    if (darkMode && settings) {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
     }
-    const updatedSettings = { ...settings, darkMode };
-    setSettings(updatedSettings);
-    StorageService.saveSettings(updatedSettings);
+    if (settings) {
+      const updatedSettings = { ...settings, darkMode };
+      setSettings(updatedSettings);
+      StorageService.saveSettings(updatedSettings);
+    }
   }, [darkMode]);
 
   // Save applications to storage
   useEffect(() => {
-    StorageService.saveCampusApplications(campusApplications);
-  }, [campusApplications]);
+    if (isAuthenticated && campusApplications.length > 0) {
+      campusApplications.forEach(app => {
+        StorageService.saveCampusApplication(app);
+      });
+    }
+  }, [campusApplications, isAuthenticated]);
 
   useEffect(() => {
-    StorageService.saveOffCampusApplications(offCampusApplications);
-  }, [offCampusApplications]);
+    if (isAuthenticated && offCampusApplications.length > 0) {
+      offCampusApplications.forEach(app => {
+        StorageService.saveOffCampusApplication(app);
+      });
+    }
+  }, [offCampusApplications, isAuthenticated]);
 
   useEffect(() => {
-    StorageService.saveResources(resources);
-  }, [resources]);
+    if (isAuthenticated && resources) {
+      StorageService.saveResources(resources);
+    }
+  }, [resources, isAuthenticated]);
 
   // Check deadlines periodically
   useEffect(() => {
@@ -105,7 +148,13 @@ export default function App() {
   }, [campusApplications, offCampusApplications, settings]);
 
   const handleExportJSON = () => {
-    const data = StorageService.exportAllData();
+    const data = {
+      campus: campusApplications,
+      offCampus: offCampusApplications,
+      resources: resources,
+      settings: settings,
+      exportDate: new Date().toISOString(),
+    };
     ExportService.exportToJSON(data);
   };
 
@@ -121,10 +170,25 @@ export default function App() {
     input.onchange = async (e) => {
       try {
         const data = await ExportService.importFromJSON(e.target.files[0]);
-        StorageService.importAllData(data);
-        setCampusApplications(StorageService.getCampusApplications());
-        setOffCampusApplications(StorageService.getOffCampusApplications());
-        setResources(StorageService.getResources());
+        
+        // Import to Firebase
+        if (data.campus && data.campus.length > 0) {
+          for (const app of data.campus) {
+            await StorageService.saveCampusApplication(app);
+          }
+        }
+        if (data.offCampus && data.offCampus.length > 0) {
+          for (const app of data.offCampus) {
+            await StorageService.saveOffCampusApplication(app);
+          }
+        }
+        if (data.resources) {
+          await StorageService.saveResources(data.resources);
+        }
+        if (data.settings) {
+          await StorageService.saveSettings(data.settings);
+        }
+        
         alert('Data imported successfully!');
         window.location.reload();
       } catch (error) {
@@ -136,22 +200,37 @@ export default function App() {
 
   return (
     <div className={darkMode ? 'dark' : ''}>
-      {/* Show Auth Pages */}
-      {!isAuthenticated ? (
-        <>
-          {showLoginPage ? (
-            <LoginPage
-              onLoginSuccess={handleLoginSuccess}
-              onSignupClick={() => setShowLoginPage(false)}
-            />
-          ) : (
-            <SignupPage 
-              onSignupSuccess={handleSignupSuccess}
-              onShowLogin={() => setShowLoginPage(true)}
-            />
-          )}
-        </>
+      {loading ? (
+        // Loading screen
+        <div className="min-h-screen bg-gradient-to-br from-blue-500 via-purple-500 to-pink-500 flex items-center justify-center">
+          <div className="text-center">
+            <div className="text-6xl mb-4">📋</div>
+            <h1 className="text-3xl font-bold text-white mb-4">Job Tracker</h1>
+            <p className="text-xl text-blue-100">Loading your data...</p>
+            <div className="mt-8 flex justify-center gap-1">
+              <div className="w-3 h-3 bg-white rounded-full animate-bounce"></div>
+              <div className="w-3 h-3 bg-white rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
+              <div className="w-3 h-3 bg-white rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
+            </div>
+          </div>
+        </div>
       ) : (
+        <>
+          {!isAuthenticated ? (
+            <>
+              {showLoginPage ? (
+                <LoginPage
+                  onLoginSuccess={handleLoginSuccess}
+                  onSignupClick={() => setShowLoginPage(false)}
+                />
+              ) : (
+                <SignupPage 
+                  onSignupSuccess={handleSignupSuccess}
+                  onShowLogin={() => setShowLoginPage(true)}
+                />
+              )}
+            </>
+          ) : (
         /* Main App */
         <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800">
           {/* Header */}
@@ -285,6 +364,8 @@ export default function App() {
             <Plus size={28} />
           </button>
         </div>
+          )}
+        </>
       )}
     </div>
   );

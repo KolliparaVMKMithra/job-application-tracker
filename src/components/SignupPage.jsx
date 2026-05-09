@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Mail, Lock, User, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
-import { AuthUtils } from '../utils/auth';
+import { AuthUtils } from '../utils/firebase';
 
 export default function SignupPage({ onSignupSuccess, onShowLogin }) {
   const [formData, setFormData] = useState({
@@ -21,7 +21,7 @@ export default function SignupPage({ onSignupSuccess, onShowLogin }) {
     setError('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
@@ -53,7 +53,7 @@ export default function SignupPage({ onSignupSuccess, onShowLogin }) {
     }
 
     // Register
-    const result = AuthUtils.register(formData.email, formData.password, formData.name);
+    const result = await AuthUtils.register(formData.email, formData.password, formData.name);
 
     if (result.success) {
       setSuccess('Account created successfully! Welcome to Job Tracker! 🎉');
